@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Youtube, Sparkles, Wand2, Users, Gamepad2, User, Palette, Play } from 'lucide-react';
-import { LayoutMode, SubtitleColor } from '../types';
+import { Youtube, Sparkles, Wand2, Users, Gamepad2, User, Palette, Play, Smartphone, Monitor } from 'lucide-react';
+import { LayoutMode, AspectRatio, SubtitleColor } from '../types';
 
 interface ControlPanelProps {
   onStartProcess: (params: {
     youtubeUrl: string;
     layoutMode: LayoutMode;
+    aspectRatio: AspectRatio;
     subtitleColor: SubtitleColor;
   }) => void;
   isProcessing: boolean;
@@ -19,6 +20,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 }) => {
   const [youtubeUrl, setYoutubeUrl] = useState('');
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('AUTO');
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('9:16');
   const [subtitleColor, setSubtitleColor] = useState<SubtitleColor>('OPUS_GREEN');
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -27,6 +29,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     onStartProcess({
       youtubeUrl: youtubeUrl.trim(),
       layoutMode,
+      aspectRatio,
       subtitleColor,
     });
   };
@@ -127,40 +130,97 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
           </div>
         </div>
 
-        {/* Layout Mode Selector */}
+        {/* Aspect Ratio Selector (9:16 vs 16:9) */}
         <div>
-          <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-2.5">
-            Pilih Mode Reframing Video 9:16
+          <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-2.5 flex items-center justify-between">
+            <span>Format Rasio Video (Aspect Ratio)</span>
+            <span className="text-[11px] font-normal text-salmon font-mono">
+              {aspectRatio === '9:16' ? 'Vertikal (Shorts / Reels / TikTok)' : 'Horizontal (YouTube Landscape)'}
+            </span>
           </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {layoutOptions.map((opt) => {
-              const isSelected = layoutMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  disabled={isProcessing}
-                  onClick={() => setLayoutMode(opt.id)}
-                  className={`p-3.5 rounded-2xl border text-left transition-all relative ${
-                    isSelected
-                      ? 'bg-dark-card border-salmon ring-1 ring-salmon/40 shadow-lg shadow-salmon/10'
-                      : 'bg-dark-input/60 border-dark-border hover:border-gray-600 hover:bg-dark-card/50'
-                  }`}
-                >
-                  <div className="flex items-center space-x-2.5 mb-1.5">
-                    <div className="p-1.5 rounded-lg bg-dark-bg border border-dark-border">
-                      {opt.icon}
-                    </div>
-                    <span className="text-xs font-bold text-white">{opt.label}</span>
-                  </div>
-                  <p className="text-[11px] text-gray-400 leading-relaxed line-clamp-2">
-                    {opt.desc}
-                  </p>
-                </button>
-              );
-            })}
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() => setAspectRatio('9:16')}
+              className={`p-3.5 rounded-2xl border text-left transition-all flex items-center space-x-3 ${
+                aspectRatio === '9:16'
+                  ? 'bg-dark-card border-salmon ring-1 ring-salmon/40 shadow-lg shadow-salmon/10'
+                  : 'bg-dark-input/60 border-dark-border hover:border-gray-600 hover:bg-dark-card/50'
+              }`}
+            >
+              <div className="p-2 rounded-xl bg-dark-bg border border-dark-border text-salmon">
+                <Smartphone className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center space-x-1.5">
+                  <span className="text-sm font-bold text-white">9:16 Vertikal</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-salmon/20 text-salmon font-semibold">Populer</span>
+                </div>
+                <p className="text-[11px] text-gray-400 mt-0.5">TikTok, IG Reels, YouTube Shorts (1080x1920)</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() => setAspectRatio('16:9')}
+              className={`p-3.5 rounded-2xl border text-left transition-all flex items-center space-x-3 ${
+                aspectRatio === '16:9'
+                  ? 'bg-dark-card border-salmon ring-1 ring-salmon/40 shadow-lg shadow-salmon/10'
+                  : 'bg-dark-input/60 border-dark-border hover:border-gray-600 hover:bg-dark-card/50'
+              }`}
+            >
+              <div className="p-2 rounded-xl bg-dark-bg border border-dark-border text-blue-400">
+                <Monitor className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center space-x-1.5">
+                  <span className="text-sm font-bold text-white">16:9 Horizontal</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 font-semibold">Landscape</span>
+                </div>
+                <p className="text-[11px] text-gray-400 mt-0.5">YouTube Standar, Web Video, Facebook (1920x1080)</p>
+              </div>
+            </button>
           </div>
         </div>
+
+        {/* Layout Mode Selector (Hanya aktif untuk mode Vertikal 9:16) */}
+        {aspectRatio === '9:16' && (
+          <div>
+            <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-2.5">
+              Pilih Mode Reframing Video 9:16
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {layoutOptions.map((opt) => {
+                const isSelected = layoutMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => setLayoutMode(opt.id)}
+                    className={`p-3.5 rounded-2xl border text-left transition-all relative ${
+                      isSelected
+                        ? 'bg-dark-card border-salmon ring-1 ring-salmon/40 shadow-lg shadow-salmon/10'
+                        : 'bg-dark-input/60 border-dark-border hover:border-gray-600 hover:bg-dark-card/50'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-2.5 mb-1.5">
+                      <div className="p-1.5 rounded-lg bg-dark-bg border border-dark-border">
+                        {opt.icon}
+                      </div>
+                      <span className="text-xs font-bold text-white">{opt.label}</span>
+                    </div>
+                    <p className="text-[11px] text-gray-400 leading-relaxed line-clamp-2">
+                      {opt.desc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Subtitle Highlight Color Selector */}
         <div>
@@ -209,7 +269,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
             <span>
               {isProcessing
                 ? 'Sedang Memproses Pipeline AI...'
-                : 'Generate Klip Viral Vertikal 9:16 Sekarang'}
+                : `Generate Klip Viral (${aspectRatio === '9:16' ? 'Vertikal 9:16' : 'Horizontal 16:9'}) Sekarang`}
             </span>
           </button>
         </div>

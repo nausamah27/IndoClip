@@ -38,6 +38,7 @@ class ProcessRequest(BaseModel):
     mistral_api_key: Optional[str] = Field(default=None, description="API Key Mistral AI (opsional)")
     groq_api_key: Optional[str] = Field(default=None, description="API Key GroqCloud (opsional)")
     layout_mode: str = Field(default="AUTO", description="Mode layout: 'AUTO', 'PODCAST', 'GAMING', 'SOLO'")
+    aspect_ratio: str = Field(default="9:16", description="Aspek rasio video klip: '9:16' (Vertikal Shorts/Reels/TikTok) atau '16:9' (Horizontal YouTube Landscape)")
     subtitle_color: str = Field(default="OPUS_GREEN", description="Warna highlight subtitle: 'OPUS_GREEN', 'SALMON_PINK', 'CYBER_YELLOW'")
     language: str = Field(default="id", description="Bahasa transkripsi ('id' atau 'auto')")
     min_clip_duration: int = Field(default=28, description="Durasi minimal klip dalam detik (default: 28)")

@@ -223,12 +223,13 @@ async def run_pipeline_orchestrator(job_id: str, request: ProcessRequest):
             )
             
             # --- Tahap 5: Smart Multi-Mode Reframing (MediaPipe) ---
+            target_aspect = getattr(request, "aspect_ratio", "9:16") or "9:16"
             await broadcast_event(
                 job_id,
                 stage="REFRAMING",
                 stage_number=5,
                 progress=base_progress + 7,
-                message=f"Tahap 5/6 [Klip {idx}/{total_clips}]: Reframing 9:16 MediaPipe (Mode: {request.layout_mode})..."
+                message=f"Tahap 5/6 [Klip {idx}/{total_clips}]: Framing {target_aspect} (Mode: {request.layout_mode})..."
             )
             
             reframed_path = job_temp_dir / f"{clip_id}_reframed.mp4"
@@ -240,7 +241,8 @@ async def run_pipeline_orchestrator(job_id: str, request: ProcessRequest):
                 request.layout_mode,
                 rel_start,
                 clip.end_time - clip.start_time,
-                clip.start_time
+                clip.start_time,
+                target_aspect
             )
             
             # --- Tahap 6: Editing Anti-Reused & Animated Subtitle ---
@@ -272,7 +274,8 @@ async def run_pipeline_orchestrator(job_id: str, request: ProcessRequest):
                 clip.hook_banner,
                 request.subtitle_color,
                 clip.start_time,
-                peaks_in_clip
+                peaks_in_clip,
+                target_aspect
             )
             
             # URL relatif untuk static mount

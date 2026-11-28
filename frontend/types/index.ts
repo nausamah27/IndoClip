@@ -54,4 +54,5 @@ export interface PipelineProgressEvent {
 }
 
 export type LayoutMode = 'AUTO' | 'PODCAST' | 'GAMING' | 'SOLO';
+export type AspectRatio = '9:16' | '16:9';
 export type SubtitleColor = 'OPUS_GREEN' | 'SALMON_PINK' | 'CYBER_YELLOW';

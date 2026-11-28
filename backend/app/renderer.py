@@ -50,10 +50,11 @@ def render_final_clip(
     hook_banner: str,
     subtitle_color: str = "OPUS_GREEN",
     clip_start_offset: float = 0.0,
-    peaks: Optional[List[float]] = None
+    peaks: Optional[List[float]] = None,
+    aspect_ratio: str = "9:16"
 ) -> Path:
     """
-    Tahap 6: Merender klip final 9:16 (1080x1920) dengan:
+    Tahap 6: Merender klip final 9:16 atau 16:9 dengan:
     1. Efek Dynamic Punch-In Zoom pada titik audio_peaks
     2. 3-Second Hook Overlay Banner di bagian atas
     3. Opus-Style Animated Subtitle (.ass)
@@ -69,7 +70,8 @@ def render_final_clip(
         output_path=ass_path,
         hook_banner=hook_banner,
         color_scheme=subtitle_color,
-        clip_start_offset=clip_start_offset
+        clip_start_offset=clip_start_offset,
+        aspect_ratio=aspect_ratio
     )
     
     # Siapkan path ASS untuk FFmpeg filter di Windows (escape backslash dan colon)

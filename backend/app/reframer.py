@@ -223,10 +223,11 @@ class VideoReframer:
         category: str = "AUTO",
         relative_start: float = 0.0,
         duration: float = 30.0,
-        clip_start_time: float = 0.0
+        clip_start_time: float = 0.0,
+        aspect_ratio: str = "9:16"
     ) -> Path:
         """
-        Memproses reframing video ke format 9:16 (1080x1920) sesuai mode.
+        Memproses reframing video ke format 9:16 (1080x1920) atau 16:9 (1920x1080) sesuai mode.
         """
         # Cek dan pastikan video dapat didecode oleh OpenCV (Self-Healing Transcode jika codec AV1/VP9)
         test_cap = cv2.VideoCapture(str(raw_video_path))
@@ -253,6 +254,58 @@ class VideoReframer:
                     logger.info(f"Berhasil me-repair {raw_video_path.name} ke H.264 bersih.")
             except Exception as repair_err:
                 logger.error(f"Gagal repair video: {repair_err}")
+
+        # Jika pengguna memilih mode 16:9 (Landscape YouTube), bypass reframing vertikal
+        is_landscape = (aspect_ratio == "16:9")
+        if is_landscape:
+            logger.info(f"Memproses klip dalam aspek rasio horizontal 16:9 (Landscape) untuk {raw_video_path.name}...")
+            # Ambil trek audio jika ada
+            job_dir = output_path.parent
+            audio_candidates = [f for f in job_dir.glob("audio.*") if f.suffix.lower() in [".m4a", ".mp3", ".wav", ".aac", ".webm", ".opus"]]
+            master_audio = audio_candidates[0] if audio_candidates else None
+            use_master_audio = (master_audio is not None and master_audio.exists() and clip_start_time >= 0)
+            
+            has_nv = is_nvenc_available()
+            v_codec = ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "22"] if has_nv else ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20"]
+            
+            if use_master_audio:
+                landscape_cmd = [
+                    FFMPEG_CMD, "-y",
+                    "-ss", f"{relative_start:.2f}",
+                    "-t", f"{duration:.2f}",
+                    "-i", str(raw_video_path),
+                    "-ss", f"{clip_start_time:.2f}",
+                    "-t", f"{duration:.2f}",
+                    "-i", str(master_audio),
+                    *v_codec,
+                    "-pix_fmt", "yuv420p",
+                    "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2",
+                    "-c:a", "aac",
+                    "-b:a", "192k",
+                    "-map", "0:v:0",
+                    "-map", "1:a:0?",
+                    "-shortest",
+                    str(output_path)
+                ]
+            else:
+                landscape_cmd = [
+                    FFMPEG_CMD, "-y",
+                    "-ss", f"{relative_start:.2f}",
+                    "-t", f"{duration:.2f}",
+                    "-i", str(raw_video_path),
+                    *v_codec,
+                    "-pix_fmt", "yuv420p",
+                    "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2",
+                    "-c:a", "aac",
+                    "-b:a", "192k",
+                    str(output_path)
+                ]
+            try:
+                run_subprocess(landscape_cmd)
+                return output_path
+            except Exception as e:
+                logger.error(f"Gagal generate 16:9 landscape video: {e}")
+                # Fallback ke pipeline opencv
 
         analysis = self.analyze_faces_in_video(raw_video_path, max_duration=duration + 5.0)
         

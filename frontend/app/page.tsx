@@ -174,6 +174,7 @@ export default function Home() {
   const handleStartProcess = async (params: {
     youtubeUrl: string;
     layoutMode: LayoutMode;
+    aspectRatio: '9:16' | '16:9';
     subtitleColor: SubtitleColor;
   }) => {
     setIsProcessing(true);
@@ -197,6 +198,7 @@ export default function Home() {
           mistral_api_key: localStorage.getItem('MISTRAL_API_KEY') || undefined,
           groq_api_key: localStorage.getItem('GROQ_API_KEY') || undefined,
           layout_mode: params.layoutMode,
+          aspect_ratio: params.aspectRatio,
           subtitle_color: params.subtitleColor,
           language: 'id',
         }),
