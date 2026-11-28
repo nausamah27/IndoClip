@@ -228,6 +228,32 @@ class VideoReframer:
         """
         Memproses reframing video ke format 9:16 (1080x1920) sesuai mode.
         """
+        # Cek dan pastikan video dapat didecode oleh OpenCV (Self-Healing Transcode jika codec AV1/VP9)
+        test_cap = cv2.VideoCapture(str(raw_video_path))
+        can_read, _ = test_cap.read()
+        test_cap.release()
+        
+        if not can_read:
+            logger.warning(f"{raw_video_path.name} tidak dapat didecode OpenCV. Melakukan transcode H.264 via FFmpeg...")
+            repaired_path = raw_video_path.parent / f"{raw_video_path.stem}_repaired.mp4"
+            repair_cmd = [
+                FFMPEG_CMD, "-y",
+                "-i", str(raw_video_path),
+                "-c:v", "libx264",
+                "-preset", "ultrafast",
+                "-crf", "20",
+                "-c:a", "copy",
+                "-pix_fmt", "yuv420p",
+                str(repaired_path)
+            ]
+            try:
+                run_subprocess(repair_cmd)
+                if repaired_path.exists() and repaired_path.stat().st_size > 0:
+                    raw_video_path = repaired_path
+                    logger.info(f"Berhasil me-repair {raw_video_path.name} ke H.264 bersih.")
+            except Exception as repair_err:
+                logger.error(f"Gagal repair video: {repair_err}")
+
         analysis = self.analyze_faces_in_video(raw_video_path, max_duration=duration + 5.0)
         
         if category == "AUTO":
@@ -402,6 +428,20 @@ class VideoReframer:
                     
                 out_writer.write(final_canvas)
                 read_frames += 1
+                
+            # Fallback jika setelah padding tidak ada frame (misal padding melompati EOF)
+            if read_frames == 0:
+                logger.warning(f"0 frame terbaca dari posisi padding {start_frame}. Membaca ulang dari frame 0...")
+                cap.release()
+                cap = cv2.VideoCapture(str(raw_video_path))
+                while cap.isOpened() and read_frames < max_frames_to_read:
+                    ret, frame = cap.read()
+                    if not ret:
+                        break
+                    crop_region = frame[0:orig_h, int(max(0, min(orig_w - crop_w, (orig_w - crop_w) / 2))) : int(max(0, min(orig_w - crop_w, (orig_w - crop_w) / 2))) + crop_w]
+                    final_canvas = cv2.resize(crop_region, (self.target_w, self.target_h))
+                    out_writer.write(final_canvas)
+                    read_frames += 1
         finally:
             cap.release()
             out_writer.release()

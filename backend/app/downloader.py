@@ -1,7 +1,9 @@
 import os
+import shutil
 import logging
 from pathlib import Path
 from typing import Tuple
+import cv2
 import yt_dlp
 
 from app.models import CuratedClip
@@ -36,8 +38,16 @@ def download_partial_video(
     section_arg = f"*{start_pad:.2f}-{end_pad:.2f}"
     logger.info(f"Downloading partial video section {section_arg} for clip #{clip_index}...")
     
+    # Utamakan AVC1 (H.264) agar 100% kompatibel didecode OpenCV tanpa crash codec AV1/VP9
+    format_selector = (
+        'bestvideo[vcodec^=avc1][height<=1080]+bestaudio[ext=m4a]/'
+        'bestvideo[vcodec^=avc1][height<=1080]+bestaudio/'
+        'bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/'
+        'bestvideo[height<=1080]+bestaudio/best[height<=1080]/best'
+    )
+    
     ydl_opts = {
-        'format': 'bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best',
+        'format': format_selector,
         'outtmpl': str(raw_video_path),
         'download_ranges': yt_dlp.utils.download_range_func(None, [(start_pad, end_pad)]),
         'force_keyframes_at_cuts': True,
@@ -64,7 +74,7 @@ def download_partial_video(
             "yt-dlp",
             "--download-sections", section_arg,
             "--force-keyframes-at-cuts",
-            "-f", "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
+            "-f", format_selector,
             "--merge-output-format", "mp4",
             "-o", str(raw_video_path),
             "--no-playlist",
@@ -77,6 +87,32 @@ def download_partial_video(
         
     if not raw_video_path.exists() or raw_video_path.stat().st_size == 0:
         raise FileNotFoundError(f"Gagal mengunduh bagian video untuk klip #{clip_index}")
+        
+    # Verifikasi kompatibilitas decoding OpenCV (Cegah error AV1 / corrupted video)
+    test_cap = cv2.VideoCapture(str(raw_video_path))
+    can_decode, _ = test_cap.read()
+    test_cap.release()
+    
+    if not can_decode:
+        logger.warning(f"OpenCV gagal membaca frame dari {raw_video_path.name} (codec AV1/VP9 terdeteksi). Melakukan transcode H.264 via FFmpeg...")
+        transcoded_path = output_dir / f"{raw_video_path.stem}_h264.mp4"
+        transcode_cmd = [
+            FFMPEG_CMD,
+            "-y",
+            "-i", str(raw_video_path),
+            "-c:v", "libx264",
+            "-preset", "ultrafast",
+            "-crf", "20",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "copy",
+            str(transcoded_path)
+        ]
+        run_subprocess(transcode_cmd)
+        
+        if transcoded_path.exists() and transcoded_path.stat().st_size > 0:
+            raw_video_path.unlink(missing_ok=True)
+            shutil.move(str(transcoded_path), str(raw_video_path))
+            logger.info(f"Berhasil men-transcode {raw_video_path.name} ke H.264 bersih.")
         
     logger.info(f"Partial video downloaded: {raw_video_path.name} ({relative_end - relative_start:.1f}s effective)")
     return raw_video_path, relative_start, relative_end
