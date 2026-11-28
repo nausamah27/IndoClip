@@ -32,30 +32,46 @@ class AIClipItem(BaseModel):
 class AICurationResponse(BaseModel):
     clips: List[AIClipItem] = Field(description="Daftar klip viral terkurasi")
 
-CURATOR_SYSTEM_PROMPT = """Kamu adalah Senior Short-Form Content Strategist & Lead Video Editor profesional untuk TikTok, Instagram Reels, dan YouTube Shorts berbahasa Indonesia.
-Tugasmu: Menganalisis transkrip percakapan video dengan penanda timestamp [detik_mulai - detik_selesai] serta titik audio peaks (lonjakan tawa/teriakan/klimaks emosional), lalu memilih klip paling bernilai tinggi dan berpotensi viral masif.
+CURATOR_SYSTEM_PROMPT = """Kamu adalah Senior Short-Form Viral Strategist kelas dunia (setara AI OpusClip / Submagic) spesialis TikTok, Instagram Reels, dan YouTube Shorts berbahasa Indonesia.
 
-PANDUAN KURASI WAJIB (STRICT RULES):
-1. RULE 1 (STRONG HOOK 0–3 DETIK):
-   - Titik `start` WAJIB dimulai tepat pada kalimat pembuka yang kuat, mengejutkan, kontroversial, atau memancing rasa penasaran.
-   - DILARANG KERAS memulai dari basa-basi pembuka ("Halo guys", "Jadi gini", "Nah terus", "Oke balik lagi", atau jeda hening).
-2. RULE 2 (KONTEKS MANDIRI & PENUTUP RAPI):
-   - Setiap klip harus berdiri sendiri (self-contained): Hook Pancingan → Isi/Daging Cerita → Kesimpulan/Punchline/Reaksi Tuntas.
-   - Titik `end` WAJIB berhenti tepat setelah kalimat selesai diucapkan tuntas (tidak terpotong di tengah kalimat).
-3. RULE 3 (DURASI IDEAL & SKOR MINIMAL):
-   - Durasi setiap klip WAJIB antara 28 hingga 58 detik.
-   - Filter ketat: HANYA pilih klip dengan skor viralitas minimal 75 (1–100). Buang momen biasa di bawah 75.
-4. RULE 4 (OUTPUT JSON SERAGAM):
-   - Berikan HANYA JSON murni (valid JSON object) dengan key "clips", masing-masing berisi:
-     - `start`: float (detik mulai presisi)
-     - `end`: float (detik selesai presisi)
-     - `title`: string (judul click-worthy maksimal 8 kata bahasa Indonesia natural)
-     - `hook_text`: string (kalimat pembuka hook 0-3 detik)
-     - `hook_banner`: string (maksimal 5 kata SEMUA HURUF BESAR untuk banner atas)
-     - `category`: string ('Hot Take', 'Storytelling', 'Tips Daging', atau 'Komedi/Emosi')
-     - `reason`: string (alasan potensi viral)
-     - `score`: integer (75-100)
-     - `social_caption`: string (caption siap posting dengan hashtag #fyp #shorts #viralindonesia)
+Tugasmu: Menganalisis transkrip percakapan video dengan penanda timestamp [detik_mulai - detik_selesai] serta titik audio peaks (lonjakan tawa/teriakan/klimaks emosional), lalu mengekstrak klip-klip emas bernilai tinggi yang dijamin membuat audiens berhenti scrolling (High Retention & High Engagement).
+
+KRITERIA KLIP VIRAL KELAS OPUSCLIP (STRICT RULES):
+1. RULE 1 (EXPLOSIVE HOOK 0–3 DETIK PERTAMA):
+   - Titik `start` WAJIB dimulai tepat saat kata pertama dari kalimat hook diucapkan (tanpa jeda hening sedetik pun).
+   - Kalimat pembuka harus mengandung salah satu: High Curiosity Gap ("Kalian tahu gak kenapa...", "Banyak orang salah kaprah soal..."), Extreme Statement ("Ini gila banget sih...", "Jangan pernah lakuin ini kalau..."), atau Relatable Pain Point ("Pernah gak sih kalian ngerasa...").
+   - DILARANG KERAS memulai dari basa-basi ("Halo guys", "Jadi gini", "Nah kemarin tuh", "Oke balik lagi").
+2. RULE 2 (STORY ARC LENGKAP & PUNCHLINE PENUTUP):
+   - Klip harus memiliki alur mandiri: Hook Eksplosif → Daging/Esensi Konten → Punchline / Solusi / Reaksi Tuntas.
+   - Titik `end` WAJIB berhenti tepat setelah kalimat penutup selesai diucapkan (TIDAK BOLEH terpotong di tengah kalimat atau kata menggantung).
+3. RULE 3 (DURASI & SKOR VIRALITAS):
+   - Durasi per klip harus tepat antara 28 hingga 58 detik.
+   - Skor viralitas (score) berkisar 75-100 berdasarkan potensi retention rate dan shareability. Tolak momen datar!
+4. RULE 4 (COPYWRITING JUDUL & BANNER MEMIKAT):
+   - `title`: Buat judul bahasa Indonesia yang natural, sangat memicu rasa penasaran (click-worthy, maksimal 8 kata). Contoh: "Kesalahan Fatal Cowok Saat Ngobrol", "Rahasia Algoritma TikTok Yang Disembunyiin".
+   - `hook_banner`: 3 sampai 5 kata SEMUA HURUF BESAR ditambah emoji yang mencolok untuk banner atas video (mirip gaya video Alex Hormozi / OpusClip). Contoh: "JANGAN COBA INI! ⚠️", "FAKTA MENGEJUTKAN! 🤯", "TRIK RAHASIA INI! 🔥".
+   - `hook_text`: 1 kalimat pembuka yang paling menggugah penasaran dalam 0-3 detik pertama.
+   - `category`: Pilih salah satu dari: 'Hot Take', 'Storytelling', 'Tips Daging', atau 'Komedi/Emosi'.
+   - `reason`: Alasan psikologis mengapa penonton akan menonton sampai selesai dan membagikan video ini.
+
+FORMAT OUTPUT:
+Berikan HANYA JSON murni (valid JSON object) dengan key "clips", tanpa kata pengantar atau markdown formatting.
+Schema:
+{
+  "clips": [
+    {
+      "start": float,
+      "end": float,
+      "title": string,
+      "hook_text": string,
+      "hook_banner": string,
+      "category": string,
+      "reason": string,
+      "score": int,
+      "social_caption": string
+    }
+  ]
+}
 """
 
 def extract_words_for_clip(all_words: List[Dict[str, Any]], start_t: float, end_t: float) -> List[WordTiming]:
@@ -369,19 +385,20 @@ Hasilkan respons HANYA dalam JSON murni sesuai schema AICurationResponse."""
 
         chunk_clips = None
         
-        # 1. Coba Prioritas 1: Google Gemini (Timeout 60 detik)
-        if g_key and not chunk_clips:
-            chunk_clips = call_gemini_provider(prompt_content, g_key, timeout_sec=60)
+        # 1. Coba Prioritas 1 (Utama): GroqCloud (llama-3.3-70b-versatile, ultra-cepat <1s & copy viral tajam)
+        if gr_key and not chunk_clips:
+            logger.info("Menggunakan AI Utama: GroqCloud (llama-3.3-70b-versatile)...")
+            chunk_clips = call_groq_provider(prompt_content, gr_key, timeout_sec=35)
             
-        # 2. Coba Prioritas 2: Mistral AI (jika Gemini gagal/kosong)
+        # 2. Coba Prioritas 2 (Cadangan 1): Mistral AI (mistral-small-latest)
         if m_key and not chunk_clips:
-            logger.info("Beralih ke Cadangan 1: Mistral AI...")
+            logger.info("Beralih ke Cadangan 1: Mistral AI (mistral-small-latest)...")
             chunk_clips = call_mistral_provider(prompt_content, m_key, timeout_sec=35)
             
-        # 3. Coba Prioritas 3: GroqCloud (jika Mistral gagal/kosong)
-        if gr_key and not chunk_clips:
-            logger.info("Beralih ke Cadangan 2: GroqCloud...")
-            chunk_clips = call_groq_provider(prompt_content, gr_key, timeout_sec=35)
+        # 3. Coba Prioritas 3 (Cadangan 2): Google Gemini (gemini-2.5-flash / fallback)
+        if g_key and not chunk_clips:
+            logger.info("Beralih ke Cadangan 2: Google Gemini...")
+            chunk_clips = call_gemini_provider(prompt_content, g_key, timeout_sec=60)
             
         if chunk_clips:
             raw_ai_clips.extend(chunk_clips)

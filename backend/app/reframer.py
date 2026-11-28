@@ -310,11 +310,13 @@ class VideoReframer:
         elif resolved_category == "SOLO" and mp_face_detection:
             face_detector_solo = mp_face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.5)
             
-        # Smoothing & State variables
-        smooth_cx = orig_w / 2.0
-        ema_alpha = 0.08  # Pergerakan kamera halus
+        # Smoothing & State variables (Continuous Per-Frame Damping)
+        smooth_cx = float(orig_w / 2.0)
+        target_cx = float(orig_w / 2.0)
+        ema_alpha = 0.08  # Damped glide per-frame untuk gerakan kamera Steadicam mulus
+        deadzone_px = 12.0  # Abaikan micro-tremor di bawah 12 pixel
         last_speaker_switch_time = 0.0
-        current_speaker_cx = orig_w / 2.0
+        current_speaker_cx = float(orig_w / 2.0)
         cached_podcast_boxes = []
         
         read_frames = 0
@@ -332,11 +334,11 @@ class VideoReframer:
                     facecam_crop = frame[0:int(orig_h * 0.45), 0:int(orig_w * 0.35)]
                     if facecam_crop.size == 0:
                         facecam_crop = frame[0:orig_h, 0:int(orig_w * 0.3)]
-                    facecam_resized = cv2.resize(facecam_crop, (self.target_w, 620))
+                    facecam_resized = cv2.resize(facecam_crop, (self.target_w, 620), interpolation=cv2.INTER_LANCZOS4)
                     
                     # Gameplay tengah
                     gameplay_crop = frame[0:orig_h, int(orig_w * 0.15) : int(orig_w * 0.85)]
-                    gameplay_resized = cv2.resize(gameplay_crop, (self.target_w, 1300))
+                    gameplay_resized = cv2.resize(gameplay_crop, (self.target_w, 1300), interpolation=cv2.INTER_LANCZOS4)
                     
                     final_canvas = np.vstack([facecam_resized, gameplay_resized])
                     
@@ -373,7 +375,7 @@ class VideoReframer:
                                         
                                 if (current_time - last_speaker_switch_time) >= 1.5 and best_mar > 0.08:
                                     if abs(best_cx - current_speaker_cx) > 80:
-                                        current_speaker_cx = best_cx
+                                        current_speaker_cx = float(best_cx)
                                         last_speaker_switch_time = current_time
                     
                     if len(cached_podcast_boxes) == 2:
@@ -384,23 +386,25 @@ class VideoReframer:
                         half_w = int(orig_h * 0.5 * (1080.0 / 960.0) / 2)
                         x1_start = max(0, min(orig_w - 2 * half_w, cx1 - half_w))
                         crop1 = frame[0:orig_h, x1_start : x1_start + 2 * half_w]
-                        top_screen = cv2.resize(crop1, (self.target_w, 960))
+                        top_screen = cv2.resize(crop1, (self.target_w, 960), interpolation=cv2.INTER_LANCZOS4)
                         
                         x2_start = max(0, min(orig_w - 2 * half_w, cx2 - half_w))
                         crop2 = frame[0:orig_h, x2_start : x2_start + 2 * half_w]
-                        bottom_screen = cv2.resize(crop2, (self.target_w, 960))
+                        bottom_screen = cv2.resize(crop2, (self.target_w, 960), interpolation=cv2.INTER_LANCZOS4)
                         
                         final_canvas = np.vstack([top_screen, bottom_screen])
                     else:
-                        smooth_cx = apply_deadzone_ema(current_speaker_cx, smooth_cx, alpha=0.15, deadzone=12.0)
-                        x_start = int(max(0, min(orig_w - crop_w, smooth_cx - crop_w / 2)))
+                        # Damped continuous glide setiap frame menuju speaker aktif
+                        diff = current_speaker_cx - smooth_cx
+                        if abs(diff) > deadzone_px:
+                            smooth_cx += ema_alpha * diff
+                        x_start = int(round(max(0, min(orig_w - crop_w, smooth_cx - crop_w / 2.0))))
                         crop_region = frame[0:orig_h, x_start : x_start + crop_w]
-                        final_canvas = cv2.resize(crop_region, (self.target_w, self.target_h))
+                        final_canvas = cv2.resize(crop_region, (self.target_w, self.target_h), interpolation=cv2.INTER_LANCZOS4)
                         
                 else:
-                    # Mode SOLO: Dynamic face tracking dengan EMA (alpha=0.15) & Deadzone (12px)
+                    # Mode SOLO: Face detection di sample frames, glide di SETIAP frame (Continuous Steadicam)
                     if is_sample_frame:
-                        target_cx = smooth_cx
                         if face_detector_solo:
                             rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                             results = face_detector_solo.process(rgb_frame)
@@ -412,19 +416,22 @@ class VideoReframer:
                                     bh = int(bbox.height * orig_h)
                                     if bw * bh > largest_area:
                                         largest_area = bw * bh
-                                        target_cx = int(bbox.xmin * orig_w) + bw // 2
+                                        target_cx = float(int(bbox.xmin * orig_w) + bw // 2)
                         elif cv2_face_cascade:
                             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                             dets = cv2_face_cascade.detectMultiScale(gray, 1.2, 4, minSize=(60, 60))
                             if len(dets) > 0:
                                 largest = max(dets, key=lambda d: d[2] * d[3])
-                                target_cx = largest[0] + largest[2] // 2
-                                
-                        smooth_cx = apply_deadzone_ema(target_cx, smooth_cx, alpha=0.15, deadzone=12.0)
+                                target_cx = float(largest[0] + largest[2] // 2)
+                    
+                    # Gliding terus-menerus di SETIAP frame tanpa membeku di intermediate frame
+                    diff = target_cx - smooth_cx
+                    if abs(diff) > deadzone_px:
+                        smooth_cx += ema_alpha * diff
                         
-                    x_start = int(max(0, min(orig_w - crop_w, smooth_cx - crop_w / 2)))
+                    x_start = int(round(max(0, min(orig_w - crop_w, smooth_cx - crop_w / 2.0))))
                     crop_region = frame[0:orig_h, x_start : x_start + crop_w]
-                    final_canvas = cv2.resize(crop_region, (self.target_w, self.target_h))
+                    final_canvas = cv2.resize(crop_region, (self.target_w, self.target_h), interpolation=cv2.INTER_LANCZOS4)
                     
                 out_writer.write(final_canvas)
                 read_frames += 1
