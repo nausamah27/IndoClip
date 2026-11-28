@@ -36,7 +36,7 @@ def generate_ass_subtitle_file(
     - 2-4 kata per baris di area aman bawah (center-bottom).
     - Font tebal huruf kapital, outline hitam tebal + shadow.
     - Animasi kata aktif membesar 115% (\fscx115\fscy115) dan berubah warna.
-    - 3-Second Hook Banner di bagian atas video pada detik 0.0 sampai 3.2.
+    - Bersih tanpa overlay tulisan banner di atas video yang mengganggu.
     - Mendukung resolusi 9:16 (1080x1920) dan 16:9 (1920x1080).
     """
     highlight_color = SUBTITLE_COLORS.get(color_scheme.upper(), "&H0066FF00&")
@@ -46,9 +46,6 @@ def generate_ass_subtitle_file(
     play_res_y = 1080 if is_landscape else 1920
     font_size = 46 if is_landscape else 54
     margin_v = 110 if is_landscape else 240
-    banner_font_size = 36 if is_landscape else 44
-    banner_y = 90 if is_landscape else 160
-    banner_x = play_res_x // 2
     
     ass_header = f"""[Script Info]
 Title: IndoClip Pro Animated Subtitles
@@ -62,24 +59,13 @@ PlayResY: {play_res_y}
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,Arial Black,{font_size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,6,3,2,40,40,{margin_v},1
-Style: HookBanner,Montserrat ExtraBold,{banner_font_size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H007280FA,-1,0,0,0,100,100,1,0,1,6,5,8,40,40,140,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     dialogue_lines = []
-    
-    # 1. 3-Second Hook Overlay Banner
-    if hook_banner and hook_banner.strip():
-        clean_hook = hook_banner.strip().upper()
-        # Banner muncul di detik 0.0 sampai 3.2
-        start_hook = format_ass_time(0.0)
-        end_hook = format_ass_time(3.2)
-        # Efek kotak banner elegan dengan border salmon pink
-        hook_text = f"{{\\fad(150,200)\\an8\\pos({banner_x},{banner_y})\\bord5\\3c&H007280FA&\\1c&H00FFFFFF&\\shad3\\4c&H00000000&}}🔥 {clean_hook} 🔥"
-        dialogue_lines.append(f"Dialogue: 1,{start_hook},{end_hook},HookBanner,,0,0,0,,{hook_text}")
 
-    # 2. Opus-Style Animated Subtitles
+    # Opus-Style Animated Subtitles
     # Sesuaikan offset waktu kata ke awal klip (0.0 detik)
     normalized_words: List[Dict[str, Any]] = []
     for w in words:
