@@ -67,6 +67,9 @@ class ReRenderClipRequest(BaseModel):
     subtitle_color: Optional[str] = Field(default="OPUS_GREEN", description="Warna highlight subtitle untuk preset hormozi")
     corrected_words: List[WordTiming] = Field(description="Daftar kata transkrip yang telah diedit user")
 
+class CookiesUploadRequest(BaseModel):
+    cookies_content: str = Field(description="Isi file cookies.txt format Netscape HTTP Cookie File")
+
 class ClipResultItem(BaseModel):
     clip_id: str
     index: int

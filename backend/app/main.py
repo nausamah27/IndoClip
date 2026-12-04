@@ -16,7 +16,8 @@ from app.models import (
     ProcessRequest,
     JobState,
     ReRenderSubtitleRequest,
-    ReRenderClipRequest
+    ReRenderClipRequest,
+    CookiesUploadRequest
 )
 from app.pipeline import (
     active_jobs,
@@ -25,7 +26,7 @@ from app.pipeline import (
     handle_rerender_subtitle,
     handle_rerender_clip
 )
-from app.utils import FFMPEG_CMD, FFPROBE_CMD, get_video_duration
+from app.utils import FFMPEG_CMD, FFPROBE_CMD, get_video_duration, resolve_cookies_file
 from app.transcriber import detect_device_and_compute_type
 
 # Setup logging
@@ -75,8 +76,48 @@ async def health_check():
         "gemini_api_configured": bool(os.getenv("GEMINI_API_KEY") or settings.GEMINI_API_KEY),
         "mistral_api_configured": bool(os.getenv("MISTRAL_API_KEY") or settings.MISTRAL_API_KEY),
         "groq_api_configured": bool(os.getenv("GROQ_API_KEY") or settings.GROQ_API_KEY),
-        "cookies_configured": settings.COOKIES_FILE.exists()
+        "cookies_configured": resolve_cookies_file() is not None
     }
+
+
+@app.post("/api/cookies")
+async def upload_youtube_cookies(req: CookiesUploadRequest):
+    """
+    Menyimpan file cookies.txt format Netscape langsung ke backend/cookies.txt
+    untuk mengatasi error anti-bot YouTube ('Sign in to confirm you're not a bot')
+    tanpa perlu restart server Kaggle/Colab.
+    """
+    content = (req.cookies_content or "").strip()
+    if not content or len(content) < 20:
+        raise HTTPException(status_code=400, detail="Isi cookies.txt terlalu pendek atau kosong.")
+
+    if "youtube.com" not in content and "google.com" not in content and "Netscape" not in content:
+        raise HTTPException(
+            status_code=400,
+            detail="Format cookies.txt tidak valid. Pastikan memakai format Netscape HTTP Cookie File dari tab YouTube."
+        )
+
+    settings.COOKIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(settings.COOKIES_FILE, "w", encoding="utf-8", newline="\n") as f:
+        f.write(content + "\n")
+
+    logger.info(f"Updated YouTube cookies.txt at {settings.COOKIES_FILE} ({len(content)} chars)")
+    return {
+        "status": "SUCCESS",
+        "message": "cookies.txt berhasil disimpan ke server backend!",
+        "cookies_configured": True
+    }
+
+
+@app.delete("/api/cookies")
+async def delete_youtube_cookies():
+    """Menghapus file cookies.txt yang kedaluwarsa di backend."""
+    removed = False
+    for path_candidate in [settings.COOKIES_FILE, settings.BASE_DIR.parent / "cookies.txt"]:
+        if path_candidate.exists():
+            path_candidate.unlink(missing_ok=True)
+            removed = True
+    return {"status": "SUCCESS", "removed": removed, "cookies_configured": False}
 
 
 @app.post("/api/process")

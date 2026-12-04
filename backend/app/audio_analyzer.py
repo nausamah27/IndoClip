@@ -8,7 +8,7 @@ from scipy.io import wavfile
 from scipy.signal import find_peaks
 import yt_dlp
 
-from app.utils import FFMPEG_CMD, run_subprocess
+from app.utils import FFMPEG_CMD, run_subprocess, resolve_cookies_file, format_ytdlp_error
 from app.models import AudioPeak
 from app.config import settings
 
@@ -36,15 +36,21 @@ def download_audio_track(youtube_url: str, output_dir: Path, job_id: str) -> Tup
         }] if not audio_template.endswith(".m4a") else []
     }
     
-    if settings.COOKIES_FILE.exists():
-        ydl_opts['cookiefile'] = str(settings.COOKIES_FILE)
-        logger.info(f"Menggunakan cookies.txt: {settings.COOKIES_FILE}")
+    cookies_path = resolve_cookies_file()
+    if cookies_path:
+        ydl_opts['cookiefile'] = str(cookies_path)
+        logger.info(f"Menggunakan cookies.txt: {cookies_path}")
+    else:
+        logger.warning("cookies.txt tidak ditemukan. Mencoba download YouTube tanpa cookies...")
     
     logger.info(f"Downloading best audio track for {youtube_url}...")
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(youtube_url, download=True)
-        video_title = info.get('title', 'Video YouTube')
-        duration = float(info.get('duration', 0.0))
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(youtube_url, download=True)
+            video_title = info.get('title', 'Video YouTube')
+            duration = float(info.get('duration', 0.0))
+    except Exception as e:
+        raise format_ytdlp_error(e, cookies_path) from e
         
     # Lokasi audio yang dihasilkan
     possible_files = list(output_dir.glob("audio.*"))

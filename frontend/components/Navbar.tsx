@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Flame, Cpu, Key, CheckCircle, AlertCircle, Settings2, Sparkles, Server, Globe, ExternalLink, RefreshCw } from 'lucide-react';
+import { Flame, Key, Settings2, Sparkles, Server, Globe, RefreshCw, Cookie, Upload, Trash2 } from 'lucide-react';
 import { getApiBase, apiFetch, DEFAULT_API_URL } from '../utils/api';
 
 interface NavbarProps {
@@ -13,6 +13,7 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({ apiKey, setApiKey, onBackendChange }) => {
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [showServerModal, setShowServerModal] = useState(false);
+  const [showCookiesModal, setShowCookiesModal] = useState(false);
   const [inputKey, setInputKey] = useState(apiKey);
   const [inputMistralKey, setInputMistralKey] = useState('');
   const [inputGroqKey, setInputGroqKey] = useState('');
@@ -20,6 +21,9 @@ export const Navbar: React.FC<NavbarProps> = ({ apiKey, setApiKey, onBackendChan
   const [inputBackendUrl, setInputBackendUrl] = useState('');
   const [isTestingServer, setIsTestingServer] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; msg: string } | null>(null);
+  const [cookiesText, setCookiesText] = useState('');
+  const [isSavingCookies, setIsSavingCookies] = useState(false);
+  const [cookiesResult, setCookiesResult] = useState<{ success: boolean; msg: string } | null>(null);
 
   const [systemHealth, setSystemHealth] = useState<{
     status: string;
@@ -29,6 +33,7 @@ export const Navbar: React.FC<NavbarProps> = ({ apiKey, setApiKey, onBackendChan
     gemini_api_configured?: boolean;
     mistral_api_configured?: boolean;
     groq_api_configured?: boolean;
+    cookies_configured?: boolean;
   } | null>(null);
 
   const checkHealth = (url?: string) => {
@@ -97,7 +102,67 @@ export const Navbar: React.FC<NavbarProps> = ({ apiKey, setApiKey, onBackendChan
     }
   };
 
+  const handleCookiesFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const content = typeof evt.target?.result === 'string' ? evt.target.result : '';
+      setCookiesText(content);
+      setCookiesResult(null);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleSaveCookies = async () => {
+    if (!cookiesText.trim()) return;
+    setIsSavingCookies(true);
+    setCookiesResult(null);
+    try {
+      const res = await apiFetch('/api/cookies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cookies_content: cookiesText }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `Gagal menyimpan cookies (HTTP ${res.status})`);
+      }
+      setSystemHealth((prev) => (prev ? { ...prev, cookies_configured: true } : prev));
+      setCookiesResult({
+        success: true,
+        msg: 'cookies.txt berhasil disimpan ke backend! Anda bisa langsung memproses video YouTube sekarang.',
+      });
+      setTimeout(() => setShowCookiesModal(false), 1400);
+    } catch (err: any) {
+      setCookiesResult({
+        success: false,
+        msg: err.message || 'Gagal mengunggah cookies.txt ke backend.',
+      });
+    } finally {
+      setIsSavingCookies(false);
+    }
+  };
+
+  const handleDeleteCookies = async () => {
+    setIsSavingCookies(true);
+    setCookiesResult(null);
+    try {
+      const res = await apiFetch('/api/cookies', { method: 'DELETE' });
+      if (res.ok) {
+        setCookiesText('');
+        setSystemHealth((prev) => (prev ? { ...prev, cookies_configured: false } : prev));
+        setCookiesResult({ success: true, msg: 'cookies.txt di server telah dihapus.' });
+      }
+    } catch {
+      setCookiesResult({ success: false, msg: 'Gagal menghapus cookies di server.' });
+    } finally {
+      setIsSavingCookies(false);
+    }
+  };
+
   const isOnline = systemHealth?.status === 'online';
+  const hasCookies = Boolean(systemHealth?.cookies_configured);
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-dark-border bg-dark-bg/80 backdrop-blur-md">
@@ -152,6 +217,25 @@ export const Navbar: React.FC<NavbarProps> = ({ apiKey, setApiKey, onBackendChan
                 isOnline ? 'bg-green-400 animate-pulse' : 'bg-red-500'
               }`}
             />
+          </button>
+
+          {/* YouTube Cookies (Anti-Bot) Button */}
+          <button
+            onClick={() => {
+              setCookiesResult(null);
+              setShowCookiesModal(true);
+            }}
+            className={`flex items-center space-x-2 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+              hasCookies
+                ? 'bg-dark-card border-green-500/30 text-green-400 hover:bg-dark-hover'
+                : 'bg-amber-500/10 border-amber-500/40 text-amber-300 hover:bg-amber-500/20'
+            }`}
+            title="Upload atau perbarui cookies.txt untuk mengatasi error anti-bot YouTube"
+          >
+            <Cookie className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">
+              {hasCookies ? 'Cookies Ready' : 'Set Cookies'}
+            </span>
           </button>
 
           {/* Gemini API Key Button */}
@@ -332,6 +416,106 @@ export const Navbar: React.FC<NavbarProps> = ({ apiKey, setApiKey, onBackendChan
                   className="px-5 py-2 text-xs font-semibold text-white salmon-gradient rounded-xl shadow-md hover:opacity-90 transition"
                 >
                   Simpan Pengaturan
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Upload/Paste YouTube Cookies (Anti-Bot) */}
+      {showCookiesModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-dark-card border border-dark-border rounded-2xl max-w-xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center space-x-3 mb-4">
+              <div className="p-2.5 rounded-xl bg-amber-500/15 text-amber-400">
+                <Cookie className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-white">YouTube Cookies (Anti-Bot)</h3>
+                <p className="text-xs text-gray-400">
+                  Wajib saat YouTube memunculkan error &ldquo;Sign in to confirm you&apos;re not a bot&rdquo; di server Kaggle/Colab.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-dark-input/80 border border-dark-border rounded-xl text-xs text-gray-300 mb-4 space-y-1.5 leading-relaxed">
+              <p className="font-semibold text-white">Cara Cepat Mendapatkan cookies.txt yang Awet:</p>
+              <ol className="list-decimal list-inside space-y-1 text-gray-400">
+                <li>Install ekstensi Chrome/Edge <strong>Get cookies.txt LOCALLY</strong>.</li>
+                <li>Buka jendela <strong>Incognito / Private</strong>, login ke YouTube (disarankan akun Google cadangan), lalu buka <code>youtube.com</code>.</li>
+                <li>Klik ekstensi tersebut → <strong>Export</strong> sebagai <code>cookies.txt</code>, lalu langsung tutup tab Incognito tersebut agar cookie tidak cepat di-rotasi YouTube.</li>
+                <li>Upload file <code>cookies.txt</code> atau paste isinya di bawah ini.</li>
+              </ol>
+            </div>
+
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <label className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-dark-input hover:bg-dark-hover border border-dark-border text-xs font-semibold text-gray-200 cursor-pointer transition">
+                  <Upload className="w-4 h-4 text-salmon" />
+                  <span>Pilih File cookies.txt</span>
+                  <input
+                    type="file"
+                    accept=".txt"
+                    onChange={handleCookiesFileUpload}
+                    className="hidden"
+                  />
+                </label>
+
+                {hasCookies && (
+                  <button
+                    type="button"
+                    disabled={isSavingCookies}
+                    onClick={handleDeleteCookies}
+                    className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-xs font-semibold text-red-400 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus Cookies Lama</span>
+                  </button>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                  Atau Paste Isi File cookies.txt (Format Netscape):
+                </label>
+                <textarea
+                  rows={6}
+                  value={cookiesText}
+                  onChange={(e) => setCookiesText(e.target.value)}
+                  placeholder="# Netscape HTTP Cookie File&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;..."
+                  className="w-full p-3 bg-dark-input border border-dark-border rounded-xl text-xs text-gray-200 font-mono focus:outline-none focus:border-salmon"
+                />
+              </div>
+
+              {cookiesResult && (
+                <div
+                  className={`p-3 rounded-xl border text-xs font-medium ${
+                    cookiesResult.success
+                      ? 'bg-green-500/10 border-green-500/30 text-green-400'
+                      : 'bg-red-500/10 border-red-500/30 text-red-400'
+                  }`}
+                >
+                  {cookiesResult.msg}
+                </div>
+              )}
+
+              <div className="flex justify-end space-x-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCookiesModal(false)}
+                  className="px-4 py-2 text-xs font-medium text-gray-400 hover:text-white rounded-lg transition"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingCookies || !cookiesText.trim()}
+                  onClick={handleSaveCookies}
+                  className="flex items-center space-x-2 px-5 py-2 text-xs font-semibold text-white salmon-gradient rounded-xl shadow-md hover:opacity-90 disabled:opacity-50 transition"
+                >
+                  {isSavingCookies && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isSavingCookies ? 'Menyimpan...' : 'Simpan Cookies ke Backend'}</span>
                 </button>
               </div>
             </div>

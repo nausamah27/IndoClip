@@ -113,3 +113,58 @@ def clean_directory(dir_path: Path):
                 shutil.rmtree(item)
         except Exception as e:
             logger.warning(f"Could not delete {item}: {e}")
+
+
+def resolve_cookies_file() -> Optional[Path]:
+    """
+    Mencari file cookies.txt yang valid di backend/, root project, atau /kaggle/.
+    Jika ditemukan di lokasi read-only (/kaggle/input), salin ke backend/cookies.txt
+    agar yt-dlp dapat menggunakannya dengan aman.
+    """
+    from app.config import settings
+
+    candidates = [
+        settings.COOKIES_FILE,
+        settings.BASE_DIR.parent / "cookies.txt",
+        Path("/kaggle/working/cookies.txt"),
+    ]
+
+    for candidate in candidates:
+        try:
+            if candidate.exists() and candidate.is_file() and candidate.stat().st_size > 20:
+                return candidate
+        except Exception:
+            continue
+
+    kaggle_input = Path("/kaggle/input")
+    if kaggle_input.exists():
+        for found in kaggle_input.glob("**/cookies.txt"):
+            try:
+                if found.is_file() and found.stat().st_size > 20:
+                    settings.COOKIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(str(found), str(settings.COOKIES_FILE))
+                    logger.info(f"Copied cookies.txt from Kaggle input: {found}")
+                    return settings.COOKIES_FILE
+            except Exception as e:
+                logger.warning(f"Could not copy cookies from {found}: {e}")
+
+    return None
+
+
+def format_ytdlp_error(err: Exception, cookies_path: Optional[Path]) -> Exception:
+    """
+    Mengubah error anti-bot YouTube dari yt-dlp menjadi pesan yang jelas dan actionable.
+    """
+    err_str = str(err)
+    lower_err = err_str.lower()
+    if "not a bot" in lower_err or "sign in to confirm" in lower_err:
+        if cookies_path and cookies_path.exists():
+            return RuntimeError(
+                "YouTube menolak autentikasi cookies saat ini (kemungkinan cookies.txt sudah kedaluwarsa atau terblokir IP server). "
+                "Silakan ekspor ulang cookies.txt terbaru dari browser yang login YouTube, lalu upload melalui tombol 'YouTube Cookies' di Navbar atas."
+            )
+        return RuntimeError(
+            "YouTube meminta verifikasi akun (Anti-Bot) dan file cookies.txt belum terpasang di server backend. "
+            "Klik tombol 'YouTube Cookies' di Navbar atas untuk mengupload/paste cookies.txt dari browser Anda."
+        )
+    return err

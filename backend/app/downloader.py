@@ -7,7 +7,7 @@ import cv2
 import yt_dlp
 
 from app.models import CuratedClip
-from app.utils import FFMPEG_CMD, run_subprocess
+from app.utils import FFMPEG_CMD, run_subprocess, resolve_cookies_file, format_ytdlp_error
 from app.config import settings
 
 logger = logging.getLogger("indoclip.downloader")
@@ -60,8 +60,9 @@ def download_partial_video(
         'buffersize': 1024 * 1024
     }
     
-    if settings.COOKIES_FILE.exists():
-        ydl_opts['cookiefile'] = str(settings.COOKIES_FILE)
+    cookies_path = resolve_cookies_file()
+    if cookies_path:
+        ydl_opts['cookiefile'] = str(cookies_path)
     
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -69,6 +70,9 @@ def download_partial_video(
         if not raw_video_path.exists() or raw_video_path.stat().st_size == 0:
             raise FileNotFoundError("File hasil download_ranges kosong.")
     except Exception as e:
+        formatted_err = format_ytdlp_error(e, cookies_path)
+        if formatted_err is not e:
+            raise formatted_err from e
         logger.warning(f"Direct download_ranges failed ({e}). Trying CLI fallback...")
         cmd = [
             "yt-dlp",
@@ -80,10 +84,13 @@ def download_partial_video(
             "--no-playlist",
             "--force-overwrites"
         ]
-        if settings.COOKIES_FILE.exists():
-            cmd.extend(["--cookies", str(settings.COOKIES_FILE)])
+        if cookies_path:
+            cmd.extend(["--cookies", str(cookies_path)])
         cmd.append(youtube_url)
-        run_subprocess(cmd)
+        try:
+            run_subprocess(cmd)
+        except Exception as cli_err:
+            raise format_ytdlp_error(cli_err, cookies_path) from cli_err
         
     if not raw_video_path.exists() or raw_video_path.stat().st_size == 0:
         raise FileNotFoundError(f"Gagal mengunduh bagian video untuk klip #{clip_index}")
