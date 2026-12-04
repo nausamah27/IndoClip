@@ -32,18 +32,38 @@ def cleanup_existing_processes():
     """Membersihkan sisa proses ngrok/uvicorn lokal agar tidak bentrok port atau ERR_NGROK_334."""
     try:
         from pyngrok import ngrok
-        for t in ngrok.get_tunnels():
-            ngrok.disconnect(t.public_url)
         ngrok.kill()
     except Exception:
         pass
 
     if os.name != "nt":
-        for pattern in ["ngrok", "uvicorn app.main:app"]:
-            try:
-                subprocess.run(["pkill", "-9", "-f", pattern], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except Exception:
-                pass
+        my_pid = os.getpid()
+        parent_pid = os.getppid()
+        try:
+            for entry in os.scandir("/proc"):
+                if not entry.name.isdigit():
+                    continue
+                pid = int(entry.name)
+                if pid in (my_pid, parent_pid):
+                    continue
+                try:
+                    with open(f"/proc/{pid}/cmdline", "rb") as f:
+                        raw = f.read()
+                    if not raw:
+                        continue
+                    args = [a.decode("utf-8", errors="ignore") for a in raw.split(b"\x00") if a]
+                    if not args:
+                        continue
+                    exe_name = os.path.basename(args[0])
+                    is_ngrok_bin = (exe_name == "ngrok")
+                    is_uvicorn_worker = ("uvicorn" in exe_name or "uvicorn" in " ".join(args)) and ("app.main:app" in " ".join(args))
+                    if is_ngrok_bin or is_uvicorn_worker:
+                        logger.info(f"Membersihkan proses lama PID {pid} ({exe_name})...")
+                        os.kill(pid, signal.SIGKILL)
+                except Exception:
+                    continue
+        except Exception:
+            pass
     time.sleep(2)
 
 def start_server_with_ngrok():
