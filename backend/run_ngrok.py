@@ -24,9 +24,27 @@ logger = logging.getLogger("indoclip.ngrok")
 NGROK_AUTHTOKEN = os.environ.get("NGROK_AUTHTOKEN", "MASUKKAN_AUTHTOKEN_NGROK_ANDA_DI_SINI")
 
 # Domain statis gratis Ngrok Anda
-NGROK_DOMAIN = "brunette-crimson-yen.ngrok-free.dev"
+NGROK_DOMAIN = os.environ.get("NGROK_DOMAIN", "brunette-crimson-yen.ngrok-free.dev")
 PORT = int(os.environ.get("PORT", 8000))
 HOST = "0.0.0.0"
+
+def cleanup_existing_processes():
+    """Membersihkan sisa proses ngrok/uvicorn lokal agar tidak bentrok port atau ERR_NGROK_334."""
+    try:
+        from pyngrok import ngrok
+        for t in ngrok.get_tunnels():
+            ngrok.disconnect(t.public_url)
+        ngrok.kill()
+    except Exception:
+        pass
+
+    if os.name != "nt":
+        for pattern in ["ngrok", "uvicorn app.main:app"]:
+            try:
+                subprocess.run(["pkill", "-9", "-f", pattern], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception:
+                pass
+    time.sleep(2)
 
 def start_server_with_ngrok():
     # 1. Pastikan library pyngrok terpasang
@@ -50,57 +68,67 @@ def start_server_with_ngrok():
             "silakan isi variabel NGROK_AUTHTOKEN."
         )
 
-    # 3. Hentikan tunnel lokal lama jika ada
-    try:
-        tunnels = ngrok.get_tunnels()
-        for t in tunnels:
-            logger.info(f"Menutup tunnel lokal: {t.public_url}")
-            ngrok.disconnect(t.public_url)
-    except Exception:
-        pass
+    # 3. Bersihkan tunnel & proses zombie lokal dari run sebelumnya
+    cleanup_existing_processes()
 
-    # 4. Hubungkan ke domain statis Ngrok
+    # 4. Hubungkan ke domain statis Ngrok (dengan retry jika Ngrok cloud masih melepas sesi lama)
     logger.info(f"Menghubungkan tunnel ke domain statis: {NGROK_DOMAIN} (Port {PORT})...")
     public_url = f"https://{NGROK_DOMAIN}"
     tunnel_connected = False
 
-    # Coba metode 1: pyngrok options url (ngrok v3)
-    try:
-        tunnel = ngrok.connect(PORT, "http", url=public_url)
-        public_url = tunnel.public_url
-        tunnel_connected = True
-    except Exception as e1:
-        if "ERR_NGROK_334" in str(e1):
-            logger.error("\n" + "!" * 70)
-            logger.error("🚨 PERINGATAN: ENDPOINT NGROK SEDANG DIGUNAKAN DI TEMPAT LAIN!")
-            logger.error(f"Domain '{NGROK_DOMAIN}' masih aktif di sesi Google Colab Anda sebelumnya.")
-            logger.error("Solusi: Hentikan runtime Google Colab lama Anda, atau tutup di https://dashboard.ngrok.com/endpoints")
-            logger.error("!" * 70 + "\n")
-            raise e1
-
-        # Coba metode 2: domain / hostname fallback
+    max_attempts = 3
+    for attempt in range(1, max_attempts + 1):
         try:
-            tunnel = ngrok.connect(PORT, "http", domain=NGROK_DOMAIN)
+            tunnel = ngrok.connect(PORT, "http", url=public_url)
             public_url = tunnel.public_url
             tunnel_connected = True
-        except Exception as e2:
-            if "ERR_NGROK_334" in str(e2):
-                logger.error("🚨 Sesi lama masih aktif di Colab. Tutup sesi Colab terlebih dahulu!")
-                raise e2
-            # Coba metode 3: subprocess CLI langsung
-            logger.info("Mencoba menghubungkan via ngrok CLI langsung...")
+            break
+        except Exception as e1:
+            if "ERR_NGROK_334" in str(e1):
+                if attempt < max_attempts:
+                    logger.warning(
+                        f"Endpoint '{NGROK_DOMAIN}' masih aktif di Ngrok (percobaan {attempt}/{max_attempts}). "
+                        "Menunggu 5 detik agar sesi lama terputus..."
+                    )
+                    time.sleep(5)
+                    continue
+                logger.error("\n" + "!" * 70)
+                logger.error("🚨 PERINGATAN: ENDPOINT NGROK SEDANG DIGUNAKAN DI SESI LAIN!")
+                logger.error(f"Domain '{NGROK_DOMAIN}' masih online di sesi Kaggle / Colab lain.")
+                logger.error("Solusi:")
+                logger.error("1. Klik 'Stop Session' (ikon Power) di Kaggle atau tutup tab notebook lama yang masih menyala.")
+                logger.error("2. Atau buka https://dashboard.ngrok.com/endpoints lalu klik Stop/Close pada endpoint aktif.")
+                logger.error("!" * 70 + "\n")
+                raise e1
+
+            # Coba metode 2: domain / hostname fallback
             try:
-                ngrok_bin = get_ngrok_bin()
-                proc = subprocess.Popen(
-                    [ngrok_bin, "http", str(PORT), f"--url={public_url}"],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE
-                )
-                time.sleep(2)
+                tunnel = ngrok.connect(PORT, "http", domain=NGROK_DOMAIN)
+                public_url = tunnel.public_url
                 tunnel_connected = True
-            except Exception as e3:
-                logger.error(f"Koneksi tunnel gagal: {e3}")
-                raise e3
+                break
+            except Exception as e2:
+                if "ERR_NGROK_334" in str(e2):
+                    if attempt < max_attempts:
+                        time.sleep(5)
+                        continue
+                    logger.error("🚨 Sesi lama masih aktif di Kaggle/Colab. Tutup sesi lama atau stop di dashboard.ngrok.com/endpoints!")
+                    raise e2
+                # Coba metode 3: subprocess CLI langsung
+                logger.info("Mencoba menghubungkan via ngrok CLI langsung...")
+                try:
+                    ngrok_bin = get_ngrok_bin()
+                    subprocess.Popen(
+                        [ngrok_bin, "http", str(PORT), f"--url={public_url}"],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE
+                    )
+                    time.sleep(2)
+                    tunnel_connected = True
+                    break
+                except Exception as e3:
+                    logger.error(f"Koneksi tunnel gagal: {e3}")
+                    raise e3
 
     print("\n" + "=" * 65)
     print("🚀 INDOCLIP PRO BACKEND BERHASIL TERHUBUNG KE NGROK!")
