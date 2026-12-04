@@ -29,6 +29,8 @@ FILLER_WORDS = {
 class AIClipItem(BaseModel):
     start: float = Field(description="Detik mulai tepat di kata pertama kalimat hook")
     end: float = Field(description="Detik selesai tepat setelah kalimat penutup selesai")
+    teaser_hook_start: Optional[float] = Field(default=None, description="Opsional: detik mulai cuplikan klimaks/punchline (2.5-4.0s) dari pertengahan/akhir klip untuk diputar di awal")
+    teaser_hook_end: Optional[float] = Field(default=None, description="Opsional: detik selesai cuplikan klimaks/punchline (berada di dalam [start, end])")
     hook_quote: str = Field(default="", description="3-6 kata PERTAMA yang persis diucapkan pada titik start")
     title: str = Field(description="Judul hook click-worthy maksimal 8 kata bahasa Indonesia")
     hook_text: str = Field(default="", description="Kalimat pancingan 0-3 detik pertama")
@@ -99,6 +101,10 @@ Hitung `score` secara ketat berdasarkan 3 bobot:
 - `hook_banner`: 3–5 kata SEMUA HURUF BESAR + 1 emoji mencolok untuk teks atas video (contoh: "JANGAN PERNAH LAKUIN INI! ⚠️", "RAHASIA YANG JARANG DIBAHAS 🤯", "PLOT TWIST PALING GILA! 🔥").
 - `category`: Pilih salah satu dari: "Hot Take", "Storytelling", "Tips Daging", atau "Komedi/Emosi".
 
+D. NON-LINEAR TEASER HOOK (OPSIONAL ALA OPUSCLIP):
+- Jika di PERTENGAHAN atau AKHIR klip (`start + 4.0` s/d `end`) terdapat kalimat klimaks, punchline lucu, atau pernyataan paling meledak yang jauh lebih memancing rasa penasaran daripada pembuka aslinya, isi `teaser_hook_start` dan `teaser_hook_end` dengan durasi 2.5–4.0 detik yang berada DI DALAM rentang `[start, end]`.
+- Sistem akan memotong cuplikan tersebut, memutarnya di paling awal sebagai teaser sebelum klip utama berjalan. Jika pembuka asli klip sudah cukup meledak, isi `null`.
+
 ================================================================
 4. FORMAT OUTPUT JSON MURNI
 ================================================================
@@ -108,6 +114,8 @@ Keluarkan HANYA valid JSON object dengan key "clips" tanpa markdown block atau t
     {
       "start": float,
       "end": float,
+      "teaser_hook_start": float | null,
+      "teaser_hook_end": float | null,
       "hook_quote": string,
       "title": string,
       "hook_text": string,
@@ -443,7 +451,8 @@ def fallback_heuristic_curation(
     transcript_data: Dict[str, Any],
     peaks: List[AudioPeak],
     min_duration: int = 28,
-    max_duration: int = 58
+    max_duration: int = 58,
+    topic_focus: Optional[str] = None
 ) -> CurationResponse:
     """Fallback instan (~0.1s) berdasarkan audio peaks jika seluruh provider AI tidak tersedia."""
     logger.info("Mengaktifkan Fallback Heuristik Audio Peaks (Instan, 100% Offline)...")
@@ -454,11 +463,31 @@ def fallback_heuristic_curation(
     if not segments:
         return CurationResponse(clips=[])
 
+    focus_keywords = [
+        kw.strip().lower()
+        for kw in (topic_focus or "").replace(",", " ").split()
+        if len(kw.strip()) >= 3
+    ]
+
     total_segments = len(segments)
     target_clips = min(4, max(1, total_segments // 5))
     step = max(1, total_segments // target_clips)
 
-    for i in range(0, total_segments, step):
+    candidate_indices = list(range(0, total_segments, step))
+    if focus_keywords:
+        keyword_hits = [
+            idx for idx, seg in enumerate(segments)
+            if any(kw in seg.get("text", "").lower() for kw in focus_keywords)
+        ]
+        if keyword_hits:
+            # Prioritaskan segmen yang mengandung kata kunci user
+            merged = []
+            for idx in keyword_hits + candidate_indices:
+                if not merged or all(abs(idx - m) >= 3 for m in merged):
+                    merged.append(idx)
+            candidate_indices = merged
+
+    for i in candidate_indices:
         if len(clips) >= 4:
             break
 
@@ -489,12 +518,14 @@ def fallback_heuristic_curation(
             title=f"Momen Epik: {sample_title}",
             hook_banner="MOMEN INI BIKIN KAGET!",
             hook_text=clip_text_parts[0] if clip_text_parts else "Perhatikan baik-baik bagian ini!",
-            virality_score=82 - (len(clips) * 2),
+            virality_score=84 - (len(clips) * 2) if focus_keywords and any(kw in full_clip_text.lower() for kw in focus_keywords) else 82 - (len(clips) * 2),
             score_breakdown=ViralityBreakdown(hook_score=84, flow_score=82, engagement_score=83),
             category="Hot Take",
             reason="Lonjakan audio terdeteksi pada titik ini",
             start_time=round(start_t, 2),
             end_time=round(end_t, 2),
+            teaser_hook_start=None,
+            teaser_hook_end=None,
             corrected_words=current_words,
             social_caption=f"{sample_title} Tonton sampai habis! 🔥 #fyp #viralindonesia #shorts #trending"
         ))
@@ -513,7 +544,8 @@ def curate_viral_clips(
     groq_api_key: Optional[str] = None,
     openrouter_api_key: Optional[str] = None,
     min_duration: int = 28,
-    max_duration: int = 58
+    max_duration: int = 58,
+    topic_focus: Optional[str] = None
 ) -> CurationResponse:
     """
     Tahap 3: Kurasi Viral & Copywriting Multi-Provider Auto-Fallback:
@@ -534,7 +566,7 @@ def curate_viral_clips(
 
     if not g_key and not m_key and not gr_key and not or_key:
         logger.warning("Semua API key AI kosong. Menggunakan fallback heuristik audio peaks.")
-        return fallback_heuristic_curation(transcript_data, peaks, min_duration, max_duration)
+        return fallback_heuristic_curation(transcript_data, peaks, min_duration, max_duration, topic_focus=topic_focus)
 
     # Format transkrip dengan timestamp presisi
     formatted_transcript = format_transcript_with_timestamps(segments)
@@ -543,16 +575,26 @@ def curate_viral_clips(
     # Pecah chunk jika transkrip panjang (> 18.000 karakter)
     transcript_chunks = chunk_transcript_text(formatted_transcript, max_chars=18000)
 
+    clean_topic = (topic_focus or "").strip()
+    topic_instruction = ""
+    if clean_topic:
+        topic_instruction = (
+            f"\nPRIORITAS TOPIK KUSTOM USER: \"{clean_topic}\"\n"
+            f"- WAJIB prioritaskan momen percakapan yang paling relevan dengan topik/kata kunci tersebut.\n"
+            f"- Namun, JANGAN mengorbankan aturan hook tajam 2 detik pertama (In Media Res) dan alur cerita tuntas!\n"
+        )
+
     raw_ai_clips: List[AIClipItem] = []
 
     for chunk_idx, chunk_text in enumerate(transcript_chunks, start=1):
         prompt_content = f"""Tolong kurasi momen paling viral dan ber-hook tajam dari transkrip video berikut:
-
+{topic_instruction}
 ATURAN KETAT:
 - Durasi klip: {min_duration} hingga {max_duration} detik.
 - Titik Audio Peaks (tawa/teriakan/klimaks emosi): {', '.join(peaks_summary) if peaks_summary else 'Gunakan penekanan kalimat paling emosional'}
 - Potong langsung ke TENGAH topik (In Media Res) pada kalimat pemicu penasaran. Dilarang memulai dengan basa-basi/kata sambung.
 - Sertakan `hook_quote` (3-6 kata PERTAMA yang persis diucapkan di awal klip).
+- Jika ada punchline/klimaks 2.5–4.0 detik di pertengahan atau akhir klip yang jauh lebih memancing rasa penasaran daripada awal klip, isi `teaser_hook_start` dan `teaser_hook_end` (wajib berada di dalam rentang `start` hingga `end`). Jika pembuka sudah cukup tajam, biarkan null.
 - Tolak bagian obrolan datar dan beri skor objektif (hanya keluarkan klip dengan skor >= 80).
 
 TRANSKRIP VIDEO DENGAN TIMESTAMP (Bagian {chunk_idx}/{len(transcript_chunks)}):
@@ -621,6 +663,17 @@ Hasilkan respons HANYA dalam JSON murni sesuai schema AICurationResponse."""
         if item.curiosity_gap_analysis.strip():
             reason_text = f"{reason_text} (Hook: {item.curiosity_gap_analysis.strip()})"
 
+        # Validasi timestamp Non-Linear Teaser Hook (2.0s - 4.5s di dalam rentang klip)
+        valid_teaser_start: Optional[float] = None
+        valid_teaser_end: Optional[float] = None
+        if item.teaser_hook_start is not None and item.teaser_hook_end is not None:
+            t_start = round(float(item.teaser_hook_start), 2)
+            t_end = round(float(item.teaser_hook_end), 2)
+            t_dur = t_end - t_start
+            if 2.0 <= t_dur <= 4.5 and start_t <= t_start < t_end <= end_t:
+                valid_teaser_start = t_start
+                valid_teaser_end = t_end
+
         valid_clips.append(CuratedClip(
             title=item.title.strip(),
             hook_banner=banner_text,
@@ -635,13 +688,15 @@ Hasilkan respons HANYA dalam JSON murni sesuai schema AICurationResponse."""
             reason=reason_text,
             start_time=start_t,
             end_time=end_t,
+            teaser_hook_start=valid_teaser_start,
+            teaser_hook_end=valid_teaser_end,
             corrected_words=clip_words,
             social_caption=item.social_caption.strip()
         ))
 
     if not valid_clips:
         logger.warning("Tidak ada klip AI yang memenuhi skor >= 80 atau provider gagal. Mengaktifkan fallback heuristik.")
-        return fallback_heuristic_curation(transcript_data, peaks, min_duration, max_duration)
+        return fallback_heuristic_curation(transcript_data, peaks, min_duration, max_duration, topic_focus=topic_focus)
 
     # Urutkan berdasarkan skor viralitas tertinggi dan batasi 4 klip terbaik
     valid_clips.sort(key=lambda x: x.virality_score, reverse=True)

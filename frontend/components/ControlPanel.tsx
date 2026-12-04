@@ -1,15 +1,30 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Youtube, Sparkles, Wand2, Users, Gamepad2, User, Palette, Play, Smartphone, Monitor } from 'lucide-react';
-import { LayoutMode, AspectRatio, SubtitleColor } from '../types';
+import {
+  Youtube,
+  Sparkles,
+  Wand2,
+  Users,
+  Gamepad2,
+  User,
+  Palette,
+  Smartphone,
+  Monitor,
+  Target,
+  Type,
+  EyeOff
+} from 'lucide-react';
+import { LayoutMode, AspectRatio, SubtitleColor, SubtitleStyle } from '../types';
 
 interface ControlPanelProps {
   onStartProcess: (params: {
     youtubeUrl: string;
+    topicFocus: string;
     layoutMode: LayoutMode;
     aspectRatio: AspectRatio;
     subtitleColor: SubtitleColor;
+    subtitleStyle: SubtitleStyle;
   }) => void;
   isProcessing: boolean;
 }
@@ -19,8 +34,10 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   isProcessing,
 }) => {
   const [youtubeUrl, setYoutubeUrl] = useState('');
+  const [topicFocus, setTopicFocus] = useState('');
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('AUTO');
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('9:16');
+  const [subtitleStyle, setSubtitleStyle] = useState<SubtitleStyle>('hormozi');
   const [subtitleColor, setSubtitleColor] = useState<SubtitleColor>('OPUS_GREEN');
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -28,9 +45,11 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     if (!youtubeUrl.trim()) return;
     onStartProcess({
       youtubeUrl: youtubeUrl.trim(),
+      topicFocus: topicFocus.trim(),
       layoutMode,
       aspectRatio,
       subtitleColor,
+      subtitleStyle,
     });
   };
 
@@ -67,6 +86,36 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
       label: 'Solo Creator',
       desc: 'Dynamic Face Tracking halus dengan EMA smoothing',
       icon: <User className="w-4 h-4 text-blue-400" />,
+    },
+  ];
+
+  const subtitleStyleOptions: {
+    id: SubtitleStyle;
+    label: string;
+    desc: string;
+    badge: string;
+    icon: React.ReactNode;
+  }[] = [
+    {
+      id: 'hormozi',
+      label: 'Hormozi Pop',
+      desc: 'Kapital tebal, pop-bounce & highlight warna mencolok',
+      badge: 'Viral FYP',
+      icon: <Sparkles className="w-4 h-4 text-yellow-400" />,
+    },
+    {
+      id: 'minimal',
+      label: 'Minimalis',
+      desc: 'Teks putih bersih modern dengan bayangan halus',
+      badge: 'Clean',
+      icon: <Type className="w-4 h-4 text-sky-400" />,
+    },
+    {
+      id: 'none',
+      label: 'Tanpa Subtitle',
+      desc: 'Ekspor video bersih tanpa burn-in subtitle',
+      badge: 'Raw',
+      icon: <EyeOff className="w-4 h-4 text-gray-400" />,
     },
   ];
 
@@ -128,6 +177,25 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               Paste URL
             </button>
           </div>
+        </div>
+
+        {/* Custom Topic Focus Input (Optional) */}
+        <div>
+          <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-2 flex items-center space-x-2">
+            <Target className="w-3.5 h-3.5 text-salmon" />
+            <span>Fokus Topik / Kata Kunci (Opsional)</span>
+          </label>
+          <input
+            type="text"
+            value={topicFocus}
+            onChange={(e) => setTopicFocus(e.target.value)}
+            placeholder="misal: bahas gaji, investasi, atau kesalahan pemula"
+            disabled={isProcessing}
+            className="w-full px-4 py-3 bg-dark-input/80 border border-dark-border rounded-2xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-salmon focus:ring-2 focus:ring-salmon/20 transition-all"
+          />
+          <p className="text-[11px] text-gray-500 mt-1.5">
+            AI akan memprioritaskan segmen pembahasan sesuai topik ini dengan tetap menjaga aturan hook 2 detik tajam.
+          </p>
         </div>
 
         {/* Aspect Ratio Selector (9:16 vs 16:9) */}
@@ -222,37 +290,80 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
           </div>
         )}
 
-        {/* Subtitle Highlight Color Selector */}
+        {/* Preset Gaya Subtitle */}
         <div>
           <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-2.5 flex items-center space-x-2">
-            <Palette className="w-3.5 h-3.5 text-salmon" />
-            <span>Warna Highlight Subtitle Animasi (.ass)</span>
+            <Type className="w-3.5 h-3.5 text-salmon" />
+            <span>Gaya Subtitle</span>
           </label>
-          <div className="flex flex-wrap gap-3">
-            {colorOptions.map((col) => {
-              const isSelected = subtitleColor === col.id;
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {subtitleStyleOptions.map((opt) => {
+              const isSelected = subtitleStyle === opt.id;
               return (
                 <button
-                  key={col.id}
+                  key={opt.id}
                   type="button"
                   disabled={isProcessing}
-                  onClick={() => setSubtitleColor(col.id)}
-                  className={`flex items-center space-x-2.5 px-4 py-2 rounded-xl border text-xs font-semibold transition-all ${
+                  onClick={() => setSubtitleStyle(opt.id)}
+                  className={`p-3.5 rounded-2xl border text-left transition-all ${
                     isSelected
-                      ? `${col.bg} ${col.border} text-white ring-1 ring-white/20 shadow-md`
-                      : 'bg-dark-input/60 border-dark-border text-gray-400 hover:text-white'
+                      ? 'bg-dark-card border-salmon ring-1 ring-salmon/40 shadow-lg shadow-salmon/10'
+                      : 'bg-dark-input/60 border-dark-border hover:border-gray-600 hover:bg-dark-card/50'
                   }`}
                 >
-                  <span
-                    className="w-3 h-3 rounded-full border border-black/40 shadow-sm"
-                    style={{ backgroundColor: col.hex }}
-                  />
-                  <span>{col.label}</span>
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center space-x-2">
+                      <div className="p-1.5 rounded-lg bg-dark-bg border border-dark-border">
+                        {opt.icon}
+                      </div>
+                      <span className="text-xs font-bold text-white">{opt.label}</span>
+                    </div>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-gray-300 border border-white/10">
+                      {opt.badge}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-gray-400 leading-relaxed">
+                    {opt.desc}
+                  </p>
                 </button>
               );
             })}
           </div>
         </div>
+
+        {/* Subtitle Highlight Color Selector (Aktif untuk Hormozi Pop) */}
+        {subtitleStyle === 'hormozi' && (
+          <div>
+            <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-2.5 flex items-center space-x-2">
+              <Palette className="w-3.5 h-3.5 text-salmon" />
+              <span>Warna Highlight Subtitle Hormozi Pop (.ass)</span>
+            </label>
+            <div className="flex flex-wrap gap-3">
+              {colorOptions.map((col) => {
+                const isSelected = subtitleColor === col.id;
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => setSubtitleColor(col.id)}
+                    className={`flex items-center space-x-2.5 px-4 py-2 rounded-xl border text-xs font-semibold transition-all ${
+                      isSelected
+                        ? `${col.bg} ${col.border} text-white ring-1 ring-white/20 shadow-md`
+                        : 'bg-dark-input/60 border-dark-border text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    <span
+                      className="w-3 h-3 rounded-full border border-black/40 shadow-sm"
+                      style={{ backgroundColor: col.hex }}
+                    />
+                    <span>{col.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* CTA Button */}
         <div className="pt-2">

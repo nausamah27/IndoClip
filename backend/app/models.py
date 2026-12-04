@@ -26,6 +26,8 @@ class CuratedClip(BaseModel):
     reason: Optional[str] = Field(default=None, description="Alasan kurasi momen viral")
     start_time: float = Field(description="Detik mulai klip (tepat pada jeda napas, jangan potong kata)")
     end_time: float = Field(description="Detik selesai klip (durasi ideal 28-58 detik)")
+    teaser_hook_start: Optional[float] = Field(default=None, description="Timestamp mulai segmen teaser klimaks (2.5-4.0 detik) dari pertengahan/akhir klip")
+    teaser_hook_end: Optional[float] = Field(default=None, description="Timestamp selesai segmen teaser klimaks (di dalam rentang klip)")
     corrected_words: List[WordTiming] = Field(description="Kata-kata dengan perbaikan ejaan slang/gaul Indonesia tanpa mengubah timestamp")
     social_caption: str = Field(description="Caption siap posting dan hashtag viral TikTok/Shorts")
 
@@ -34,12 +36,14 @@ class CurationResponse(BaseModel):
 
 class ProcessRequest(BaseModel):
     youtube_url: str = Field(description="URL video YouTube yang ingin diproses")
+    topic_focus: Optional[str] = Field(default=None, description="Fokus topik atau kata kunci kustom dari user (opsional)")
     gemini_api_key: Optional[str] = Field(default=None, description="API Key Google Gemini (opsional)")
     mistral_api_key: Optional[str] = Field(default=None, description="API Key Mistral AI (opsional)")
     groq_api_key: Optional[str] = Field(default=None, description="API Key GroqCloud (opsional)")
     layout_mode: str = Field(default="AUTO", description="Mode layout: 'AUTO', 'PODCAST', 'GAMING', 'SOLO'")
     aspect_ratio: str = Field(default="9:16", description="Aspek rasio video klip: '9:16' (Vertikal Shorts/Reels/TikTok) atau '16:9' (Horizontal YouTube Landscape)")
     subtitle_color: str = Field(default="OPUS_GREEN", description="Warna highlight subtitle: 'OPUS_GREEN', 'SALMON_PINK', 'CYBER_YELLOW'")
+    subtitle_style: str = Field(default="hormozi", description="Preset gaya subtitle: 'hormozi', 'minimal', atau 'none'")
     language: str = Field(default="id", description="Bahasa transkripsi ('id' atau 'auto')")
     min_clip_duration: int = Field(default=28, description="Durasi minimal klip dalam detik (default: 28)")
     max_clip_duration: int = Field(default=58, description="Durasi maksimal klip dalam detik (default: 58)")
@@ -48,9 +52,20 @@ class ReRenderSubtitleRequest(BaseModel):
     job_id: str
     clip_id: str
     subtitle_color: str = Field(default="OPUS_GREEN", description="Warna highlight subtitle")
+    subtitle_style: str = Field(default="hormozi", description="Preset gaya subtitle: 'hormozi', 'minimal', atau 'none'")
     hook_banner: Optional[str] = Field(default=None, description="Teks hook banner jika ingin diperbarui")
     edited_words: Optional[List[WordTiming]] = Field(default=None, description="Daftar kata yang telah diedit")
     edited_text: Optional[str] = Field(default=None, description="Alternatif teks lengkap jika diedit per kalimat")
+
+class ReRenderClipRequest(BaseModel):
+    job_id: str = Field(description="ID job aktif atau tersimpan")
+    clip_index: int = Field(description="Nomor urut klip (1-based index)")
+    start_time: float = Field(description="Waktu mulai baru dalam detik")
+    end_time: float = Field(description="Waktu selesai baru dalam detik")
+    hook_banner: Optional[str] = Field(default=None, description="Teks hook banner atas")
+    subtitle_style: str = Field(default="hormozi", description="Preset gaya subtitle: 'hormozi', 'minimal', 'none'")
+    subtitle_color: Optional[str] = Field(default="OPUS_GREEN", description="Warna highlight subtitle untuk preset hormozi")
+    corrected_words: List[WordTiming] = Field(description="Daftar kata transkrip yang telah diedit user")
 
 class ClipResultItem(BaseModel):
     clip_id: str
@@ -63,11 +78,20 @@ class ClipResultItem(BaseModel):
     start_time: float
     end_time: float
     duration: float
+    teaser_hook_start: Optional[float] = None
+    teaser_hook_end: Optional[float] = None
+    teaser_duration: float = 0.0
+    orig_start_time: Optional[float] = None
+    orig_end_time: Optional[float] = None
+    subtitle_style: str = "hormozi"
+    subtitle_color: str = "OPUS_GREEN"
+    aspect_ratio: str = "9:16"
     corrected_words: List[WordTiming]
     social_caption: str
     video_url: str
     thumbnail_url: Optional[str] = None
     reframed_video_path: Optional[str] = None
+    composed_video_path: Optional[str] = None
     peaks_in_clip: List[float] = Field(default_factory=list)
 
 class JobState(BaseModel):
@@ -77,6 +101,11 @@ class JobState(BaseModel):
     progress: int = 0
     message: str = "Inisialisasi antrean..."
     youtube_url: str = ""
+    topic_focus: Optional[str] = None
+    layout_mode: str = "AUTO"
+    aspect_ratio: str = "9:16"
+    subtitle_color: str = "OPUS_GREEN"
+    subtitle_style: str = "hormozi"
     video_title: str = ""
     duration: float = 0.0
     clips: List[ClipResultItem] = Field(default_factory=list)

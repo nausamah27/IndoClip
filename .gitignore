@@ -8,6 +8,10 @@ node_modules/
 out/
 build/
 dist/
+*.tsbuildinfo
+
+# Local Error Reports
+Error Report/
 
 # Python Cache & Virtual Environments
 __pycache__/
@@ -41,6 +45,8 @@ outputs/
 .env.test.local
 .env.production.local
 backend/.env
+cookies.txt
+backend/cookies.txt
 
 # OS Files
 .DS_Store
